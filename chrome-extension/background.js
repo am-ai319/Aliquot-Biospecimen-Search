@@ -15,6 +15,9 @@ function sendToken() {
   );
 }
 
+// Send token on extension startup (covers already-open Aliquot tabs)
+sendToken();
+
 // Send token whenever a tab finishes loading on Aliquot
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (
