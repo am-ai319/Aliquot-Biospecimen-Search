@@ -45,6 +45,14 @@ A dedicated virtual environment is set up at `.venv/` for all data analysis, plo
 
 Always import from the venv; do not use the system `/usr/bin/python3`.
 
+## Aliquot API rules
+- Never write to Aliquot without asking first; show input vs. existing values.
+- PUT clears tissue types unless `tissueTypeIds` is sent. Test one record, diff vs. backup.
+- Only fill explicit source values. Never infer or derive.
+- API returns max 5000 rows per page. Some fields live in `additionalProperties`.
+- Auth: CF_Authorization token (see slide_lookup.py header).
+- Reusable: aliquot_edit.py. One-offs: everything in jobs/.
+
 ## Aliquot Biospecimen Search Tool
 
 A web tool for searching Aliquot biospecimen records and viewing inventory locations. This is search-only — it does not write spatial biology data back to Aliquot. For that, see the separate project below.
