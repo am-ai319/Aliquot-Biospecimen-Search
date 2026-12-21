@@ -161,6 +161,13 @@ def get_cf_token() -> str:
 
 # ── Routes ─────────────────────────────────────────────────────────────────
 
+@app.route("/api/status")
+def status():
+    """Returns whether the server currently has a CF token."""
+    has_token = bool(get_cf_token())
+    return jsonify({"hasToken": has_token}), 200
+
+
 @app.route("/api/set-token", methods=["POST", "OPTIONS"])
 def set_token():
     """Accept a CF_Authorization token from the bookmarklet."""

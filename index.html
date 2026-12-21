@@ -329,20 +329,22 @@ window.addEventListener('DOMContentLoaded', async () => {
   loadTissueTypes();
   loadDiseaseTypes();
   showSavedBlocks();
-  // If not authed yet, poll briefly in case the Chrome extension fires shortly after page load
-  if (!authed) {
-    let attempts = 0;
-    const poll = setInterval(async () => {
-      attempts++;
-      const ok = await checkAuth();
-      if (ok) {
+  // Poll until the server has a token (Chrome extension may fire after page load)
+  let attempts = 0;
+  const poll = setInterval(async () => {
+    attempts++;
+    try {
+      const res = await fetch('/api/status');
+      const { hasToken } = await res.json();
+      if (hasToken) {
         clearInterval(poll);
         loadTissueTypes(true);
         loadDiseaseTypes(true);
+        checkAuth();
       }
-      if (attempts >= 10) clearInterval(poll); // stop after 10s
-    }, 1000);
-  }
+    } catch {}
+    if (attempts >= 15) clearInterval(poll); // stop after 15s
+  }, 1000);
 });
 
 
