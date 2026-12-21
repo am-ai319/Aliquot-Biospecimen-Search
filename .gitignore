@@ -9,3 +9,7 @@ __pycache__/
 *.log
 .env
 .cf_token
+
+jobs/
+reports/
+~$*
