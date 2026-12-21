@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Aliquot Search Auth",
+  "version": "1.0",
+  "description": "Automatically sends your CF_Authorization token to the Aliquot Search Tool running on localhost.",
+  "permissions": ["cookies", "tabs"],
+  "host_permissions": [
+    "https://aliquot.txgmesh.net/*",
+    "http://localhost:8080/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "icons": {
+    "128": "icon.png"
+  }
+}
