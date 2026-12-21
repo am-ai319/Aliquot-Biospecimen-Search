@@ -26,9 +26,17 @@ The extension reads your Cloudflare login from Chrome and passes it to the tool 
 
 The extension only runs on `aliquot.txgmesh.net` and `localhost:8080`. It does not access any other sites.
 
-### 3. Start the tool
+### 3. Create a Desktop shortcut (Mac)
 
-**Mac / Linux — double-click or run in Terminal:**
+```bash
+./create-launcher.sh
+```
+
+This adds an **Aliquot Search** icon to your Desktop. Double-click it anytime to start the tool — no Terminal needed.
+
+> First launch: if macOS blocks it, right-click → **Open** → **Open** to allow it once.
+
+### Or start manually from Terminal
 
 ```bash
 ./start.sh
