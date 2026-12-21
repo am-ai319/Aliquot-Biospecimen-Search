@@ -139,26 +139,13 @@
       </div>
     </div>
     <p style="font-size:.85rem;color:#6b7280;margin-bottom:12px">
-      Drag the button below to your bookmarks bar. Then click it once while on
-      <a href="https://aliquot.txgmesh.net" target="_blank" style="color:#6366f1">aliquot.txgmesh.net</a>
-      — your token is sent here automatically.
+      Authentication is handled automatically via the Chrome extension when you are logged into
+      <a href="https://aliquot.txgmesh.net" target="_blank" style="color:#6366f1">aliquot.txgmesh.net</a>.
     </p>
-
-    <!-- Bookmarklet drag target -->
-    <div style="display:flex;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap">
-      <a id="bookmarkletLink" href="" draggable="true"
-         style="display:inline-flex;align-items:center;gap:6px;padding:8px 16px;
-                background:#6366f1;color:#fff;border-radius:8px;font-size:.85rem;
-                font-weight:600;text-decoration:none;cursor:grab;user-select:none"
-         onclick="return false;">
-        🔑 Send to Aliquot Search
-      </a>
-      <span style="font-size:.8rem;color:#9ca3af">← drag this to your bookmarks bar</span>
-    </div>
 
     <!-- Manual fallback -->
     <details style="font-size:.8rem;color:#6b7280">
-      <summary style="cursor:pointer;margin-bottom:8px">Or paste token manually</summary>
+      <summary style="cursor:pointer;margin-bottom:8px">Paste token manually (fallback)</summary>
       <div style="display:flex;gap:8px;margin-top:8px">
         <input type="password" id="cfTokenInput" placeholder="Paste CF_Authorization token here..."
                style="flex:1;padding:9px 12px;border:1px solid var(--border);border-radius:8px;font-size:.85rem;font-family:monospace">
@@ -337,60 +324,85 @@ function setUser(email, name) {
   }
 }
 
-window.addEventListener('DOMContentLoaded', () => {
-  checkAuth();
+window.addEventListener('DOMContentLoaded', async () => {
+  const authed = await checkAuth();
   loadTissueTypes();
   loadDiseaseTypes();
   showSavedBlocks();
-  buildBookmarklet();
+  // If not authed yet, poll briefly in case the Chrome extension fires shortly after page load
+  if (!authed) {
+    let attempts = 0;
+    const poll = setInterval(async () => {
+      attempts++;
+      const ok = await checkAuth();
+      if (ok) {
+        clearInterval(poll);
+        loadTissueTypes(true);
+        loadDiseaseTypes(true);
+      }
+      if (attempts >= 10) clearInterval(poll); // stop after 10s
+    }, 1000);
+  }
 });
 
-function buildBookmarklet() {
-  const toolOrigin = window.location.origin; // e.g. http://localhost:8080
-  const code = `javascript:(function(){
-    var c=(document.cookie+';').split(';').map(x=>x.trim()).find(x=>x.startsWith('CF_Authorization='));
-    if(!c){alert('CF_Authorization cookie not found — make sure you are logged into Aliquot.');return;}
-    var t=c.slice('CF_Authorization='.length);
-    fetch('${toolOrigin}/api/set-token',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:t})})
-      .then(r=>r.json()).then(()=>alert('✓ Token sent to Aliquot Search Tool'))
-      .catch(()=>alert('Could not reach ${toolOrigin} — is the tool running?'));
-  })();`;
-  document.getElementById('bookmarkletLink').href = code;
-}
 
-async function loadDiseaseTypes() {
+async function loadDiseaseTypes(reload = false) {
   try {
     const res = await fetch('/api/diseasetypes', { credentials: 'include', headers: cfToken ? { 'X-CF-Token': cfToken } : {} });
     const data = await res.json();
-    console.log('Disease types raw response:', JSON.stringify(data).slice(0, 500));
     const types = Array.isArray(data) ? data : (data.data || []);
-    console.log('Disease types count:', types.length, 'sample:', types[0]);
     const active = types.filter(t => !t.status || t.status === 'ACTIVE').sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    if (!active.length) return;
     const select = document.getElementById('diseaseType');
-    active.forEach(t => {
-      const opt = document.createElement('option');
-      opt.value = t.name;
-      opt.textContent = t.name;
-      select.appendChild(opt);
-    });
+    if (reload) {
+      const saved = select.value;
+      while (select.options.length > 1) select.remove(1);
+      active.forEach(t => {
+        const opt = document.createElement('option');
+        opt.value = t.name;
+        opt.textContent = t.name;
+        select.appendChild(opt);
+      });
+      select.value = saved;
+    } else {
+      active.forEach(t => {
+        const opt = document.createElement('option');
+        opt.value = t.name;
+        opt.textContent = t.name;
+        select.appendChild(opt);
+      });
+    }
   } catch (e) {
     console.warn('Failed to load disease types:', e);
   }
 }
 
-async function loadTissueTypes() {
+async function loadTissueTypes(reload = false) {
   try {
     const res = await fetch('/api/tissuetypes', { credentials: 'include', headers: cfToken ? { 'X-CF-Token': cfToken } : {} });
     const data = await res.json();
     const types = Array.isArray(data) ? data : (data.data || []);
-    const active = types.filter(t => t.status === 'ACTIVE').sort((a, b) => a.name.localeCompare(b.name));
+    const active = types.filter(t => !t.status || t.status === 'ACTIVE').sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+    if (!active.length) return;
     const select = document.getElementById('tissueType');
-    active.forEach(t => {
-      const opt = document.createElement('option');
-      opt.value = t.name;
-      opt.textContent = t.name;
-      select.appendChild(opt);
-    });
+    if (reload) {
+      const saved = select.value;
+      while (select.options.length > 1) select.remove(1);
+      active.forEach(t => {
+        const opt = document.createElement('option');
+        opt.value = t.name;
+        opt.textContent = t.name;
+        select.appendChild(opt);
+      });
+      select.value = saved;
+    } else {
+      active.forEach(t => {
+        const opt = document.createElement('option');
+        opt.value = t.name;
+        opt.textContent = t.name;
+        select.appendChild(opt);
+      });
+    }
   } catch (e) {
     console.warn('Failed to load tissue types:', e);
   }
