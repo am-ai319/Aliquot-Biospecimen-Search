@@ -25,6 +25,9 @@ from flask import Flask, jsonify, request, send_from_directory
 
 ALIQUOT_BASE = "https://aliquot.txgmesh.net/api/biospecimens"
 
+# Runtime token set via bookmarklet — survives until server restart
+_runtime_token = ""
+
 # Optional service token — if set, the server authenticates all Aliquot API
 # calls so users never need to paste their CF_Authorization token.
 CF_CLIENT_ID     = os.environ.get("CF_CLIENT_ID", "")
@@ -134,7 +137,7 @@ def do_put_formdata(url: str, record: dict, cf_token: str):
 
 
 def get_cf_token() -> str:
-    """Read CF token from header, cookie, or env fallback."""
+    """Read CF token from header, cookie, runtime store, or env fallback."""
     # 1. Prefer explicit header sent by the browser JS
     token = request.headers.get("X-CF-Token", "").strip()
     if token:
@@ -145,7 +148,11 @@ def get_cf_token() -> str:
     if token:
         return token
 
-    # 3. Local dev fallback
+    # 3. Token set via bookmarklet at runtime
+    if _runtime_token:
+        return _runtime_token
+
+    # 4. Local dev fallback
     token = os.environ.get("DEV_CF_TOKEN", "")
     if token:
         print(f"Using DEV_CF_TOKEN: {token[:50]}...")
@@ -153,6 +160,30 @@ def get_cf_token() -> str:
 
 
 # ── Routes ─────────────────────────────────────────────────────────────────
+
+@app.route("/api/set-token", methods=["POST", "OPTIONS"])
+def set_token():
+    """Accept a CF_Authorization token from the bookmarklet."""
+    global _runtime_token
+    if request.method == "OPTIONS":
+        # CORS preflight
+        resp = app.make_response("")
+        resp.headers["Access-Control-Allow-Origin"] = "https://aliquot.txgmesh.net"
+        resp.headers["Access-Control-Allow-Methods"] = "POST"
+        resp.headers["Access-Control-Allow-Headers"] = "Content-Type"
+        return resp, 204
+
+    data = request.get_json(force=True) or {}
+    token = data.get("token", "").strip()
+    if not token:
+        return jsonify({"error": "No token provided"}), 400
+
+    _runtime_token = token
+    print(f"Runtime token set via bookmarklet: {token[:30]}...")
+    resp = jsonify({"ok": True})
+    resp.headers["Access-Control-Allow-Origin"] = "https://aliquot.txgmesh.net"
+    return resp, 200
+
 
 @app.route("/")
 def index():
