@@ -1,5 +1,6 @@
 const ALIQUOT_HOST = "aliquot.txgmesh.net";
 const TOOL_URL = "http://localhost:8080/api/set-token";
+const TOOL_HOST = "localhost:8080";
 
 function sendToken() {
   chrome.cookies.get(
@@ -15,16 +16,13 @@ function sendToken() {
   );
 }
 
-// Send token on extension startup (covers already-open Aliquot tabs)
+// Send token on extension startup (covers already-open tabs)
 sendToken();
 
-// Send token whenever a tab finishes loading on Aliquot
+// Send token whenever a tab finishes loading on Aliquot OR the local tool
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
-  if (
-    changeInfo.status === "complete" &&
-    tab.url &&
-    tab.url.includes(ALIQUOT_HOST)
-  ) {
+  if (changeInfo.status !== "complete" || !tab.url) return;
+  if (tab.url.includes(ALIQUOT_HOST) || tab.url.includes(TOOL_HOST)) {
     sendToken();
   }
 });

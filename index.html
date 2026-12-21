@@ -233,8 +233,10 @@
 // ─── State ────────────────────────────────────────────────────────────────
 let userEmail = '';
 let userName = '';
-let cfToken = localStorage.getItem('cf_token') || '';
 let savedBlocks = JSON.parse(localStorage.getItem('saved_blocks') || '{}');
+
+// Clear any stale token from old localStorage-based flow — auth is now server-side via extension
+localStorage.removeItem('cf_token');
 
 // ─── Save / Unsave ────────────────────────────────────────────────────────
 function toggleSave(id, encodedRecord) {
@@ -267,33 +269,28 @@ function showSavedBlocks() {
 }
 
 // ─── Authentication ───────────────────────────────────────────────────────
-function saveCFToken() {
+async function saveCFToken() {
   const token = document.getElementById('cfTokenInput').value.trim();
   if (!token) {
     setStatus('authStatus', 'Please enter a token', 'err');
     return;
   }
 
-  cfToken = token;
-  localStorage.setItem('cf_token', token);
-
-  // Set as cookie for server-side auth
-  document.cookie = `CF_Authorization=${token}; path=/; SameSite=Lax`;
-
-  setStatus('authStatus', '✓ Token saved! Refreshing...', 'ok');
-  setTimeout(() => window.location.reload(), 1000);
+  try {
+    const res = await fetch('/api/set-token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token })
+    });
+    if (!res.ok) throw new Error('Server rejected token');
+    setStatus('authStatus', '✓ Token saved! Refreshing...', 'ok');
+    setTimeout(() => window.location.reload(), 1000);
+  } catch (e) {
+    setStatus('authStatus', 'Failed to save token: ' + e.message, 'err');
+  }
 }
 
 async function checkAuth() {
-  // Check if we have CF token (from cookie or localStorage)
-  const hasCookieToken = document.cookie.includes('CF_Authorization=');
-  const hasLocalToken = !!cfToken;
-
-  if (!hasCookieToken && hasLocalToken) {
-    // Restore token to cookie
-    document.cookie = `CF_Authorization=${cfToken}; path=/; SameSite=Lax`;
-  }
-
   try {
     const res = await fetch('/api/whoami', { credentials: 'include' });
     const { email, name, source } = await res.json();
@@ -325,32 +322,43 @@ function setUser(email, name) {
 }
 
 window.addEventListener('DOMContentLoaded', async () => {
-  const authed = await checkAuth();
+  showSavedBlocks();
+
+  // Check if the server already has a persisted token before the extension fires
+  let alreadyHasToken = false;
+  try {
+    const res = await fetch('/api/status');
+    ({ hasToken: alreadyHasToken } = await res.json());
+  } catch {}
+
   loadTissueTypes();
   loadDiseaseTypes();
-  showSavedBlocks();
-  // Poll until the server has a token (Chrome extension may fire after page load)
-  let attempts = 0;
-  const poll = setInterval(async () => {
-    attempts++;
-    try {
-      const res = await fetch('/api/status');
-      const { hasToken } = await res.json();
-      if (hasToken) {
-        clearInterval(poll);
-        loadTissueTypes(true);
-        loadDiseaseTypes(true);
-        checkAuth();
-      }
-    } catch {}
-    if (attempts >= 15) clearInterval(poll); // stop after 15s
-  }, 1000);
+  checkAuth();
+
+  if (!alreadyHasToken) {
+    // No persisted token yet — poll until the Chrome extension fires (up to 15s)
+    let attempts = 0;
+    const poll = setInterval(async () => {
+      attempts++;
+      try {
+        const res = await fetch('/api/status');
+        const { hasToken } = await res.json();
+        if (hasToken) {
+          clearInterval(poll);
+          loadTissueTypes(true);
+          loadDiseaseTypes(true);
+          checkAuth();
+        }
+      } catch {}
+      if (attempts >= 15) clearInterval(poll);
+    }, 1000);
+  }
 });
 
 
 async function loadDiseaseTypes(reload = false) {
   try {
-    const res = await fetch('/api/diseasetypes', { credentials: 'include', headers: cfToken ? { 'X-CF-Token': cfToken } : {} });
+    const res = await fetch('/api/diseasetypes', { credentials: 'include' });
     const data = await res.json();
     const types = Array.isArray(data) ? data : (data.data || []);
     const active = types.filter(t => !t.status || t.status === 'ACTIVE').sort((a, b) => (a.name || '').localeCompare(b.name || ''));
@@ -381,7 +389,7 @@ async function loadDiseaseTypes(reload = false) {
 
 async function loadTissueTypes(reload = false) {
   try {
-    const res = await fetch('/api/tissuetypes', { credentials: 'include', headers: cfToken ? { 'X-CF-Token': cfToken } : {} });
+    const res = await fetch('/api/tissuetypes', { credentials: 'include' });
     const data = await res.json();
     const types = Array.isArray(data) ? data : (data.data || []);
     const active = types.filter(t => !t.status || t.status === 'ACTIVE').sort((a, b) => (a.name || '').localeCompare(b.name || ''));
@@ -441,7 +449,7 @@ async function doSearch(event) {
 
   try {
     const url = `/api/search?${params.toString()}`;
-    const res = await fetch(url, { credentials: 'include', headers: cfToken ? { 'X-CF-Token': cfToken } : {} });
+    const res = await fetch(url, { credentials: 'include' });
     const data = await res.json();
 
     if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
@@ -490,8 +498,7 @@ async function fetchInventoryLocations(records) {
     // FFPE and others: call the /inventory endpoint
     try {
       const res = await fetch(`/api/biospecimens/${r.id}/inventory`, {
-        credentials: 'include',
-        headers: cfToken ? { 'X-CF-Token': cfToken } : {}
+        credentials: 'include'
       });
       const inv = res.ok ? await res.json() : null;
       console.log(`Inventory for ${r.name}:`, JSON.stringify(inv));
@@ -520,7 +527,7 @@ async function filterByImages(records) {
 
     // If not in list response, check detail endpoint (parent might have it)
     try {
-      const res = await fetch(`/api/biospecimens/${r.id}`, { credentials: 'include', headers: cfToken ? { 'X-CF-Token': cfToken } : {} });
+      const res = await fetch(`/api/biospecimens/${r.id}`, { credentials: 'include' });
       if (!res.ok) return null;
 
       const detail = await res.json();

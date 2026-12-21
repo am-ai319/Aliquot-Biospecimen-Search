@@ -25,8 +25,24 @@ from flask import Flask, jsonify, request, send_from_directory
 
 ALIQUOT_BASE = "https://aliquot.txgmesh.net/api/biospecimens"
 
-# Runtime token set via bookmarklet — survives until server restart
-_runtime_token = ""
+# Persist the runtime token to disk so it survives server restarts
+_TOKEN_FILE = os.path.join(os.path.dirname(__file__), ".cf_token")
+
+def _load_token() -> str:
+    try:
+        with open(_TOKEN_FILE, "r") as f:
+            return f.read().strip()
+    except FileNotFoundError:
+        return ""
+
+def _save_token(token: str):
+    try:
+        with open(_TOKEN_FILE, "w") as f:
+            f.write(token)
+    except Exception as e:
+        print(f"Warning: could not save token to disk: {e}")
+
+_runtime_token = _load_token()
 
 # Optional service token — if set, the server authenticates all Aliquot API
 # calls so users never need to paste their CF_Authorization token.
@@ -186,7 +202,8 @@ def set_token():
         return jsonify({"error": "No token provided"}), 400
 
     _runtime_token = token
-    print(f"Runtime token set via bookmarklet: {token[:30]}...")
+    _save_token(token)
+    print(f"Runtime token set via extension: {token[:30]}...")
     resp = jsonify({"ok": True})
     resp.headers["Access-Control-Allow-Origin"] = "https://aliquot.txgmesh.net"
     return resp, 200
