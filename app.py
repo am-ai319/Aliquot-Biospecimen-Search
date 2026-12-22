@@ -17,13 +17,18 @@ import json
 import os
 import random
 import string
+import threading
 import urllib.parse
 import urllib.request
 import urllib.error
+from datetime import datetime, timezone
 
 from flask import Flask, jsonify, request, send_from_directory
 
 ALIQUOT_BASE = "https://aliquot.txgmesh.net/api/biospecimens"
+
+# Paste your Apps Script Web App URL here after deploying usage_tracker.gs
+USAGE_TRACKER_URL = os.environ.get("USAGE_TRACKER_URL", "")
 
 # Persist the runtime token to disk so it survives server restarts
 _TOKEN_FILE = os.path.join(os.path.dirname(__file__), ".cf_token")
@@ -173,6 +178,50 @@ def get_cf_token() -> str:
     if token:
         print(f"Using DEV_CF_TOKEN: {token[:50]}...")
     return token
+
+
+def _decode_email(cf_token: str) -> str:
+    """Extract email from a CF_Authorization JWT without verifying signature."""
+    if not cf_token:
+        return "unknown"
+    try:
+        import base64 as _b64
+        parts = cf_token.split(".")
+        pad = parts[1] + "=" * (4 - len(parts[1]) % 4)
+        payload = json.loads(_b64.urlsafe_b64decode(pad))
+        return payload.get("email") or (payload.get("custom") or {}).get("email", "unknown")
+    except Exception:
+        return "unknown"
+
+
+def log_search(user_email, query, bispecimen_type, tissue_type, disease_type, filters, result_count):
+    """Fire-and-forget: post a search event to the Google Sheets tracker."""
+    if not USAGE_TRACKER_URL:
+        return
+
+    def _post():
+        payload = json.dumps({
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "user_email": user_email,
+            "query": query,
+            "bispecimen_type": bispecimen_type,
+            "tissue_type": tissue_type,
+            "disease_type": disease_type,
+            "filters": filters,
+            "result_count": result_count,
+        }).encode("utf-8")
+        try:
+            req = urllib.request.Request(
+                USAGE_TRACKER_URL,
+                data=payload,
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            urllib.request.urlopen(req, timeout=5)
+        except Exception as exc:
+            print(f"Usage log failed: {exc}")
+
+    threading.Thread(target=_post, daemon=True).start()
 
 
 # ── Routes ─────────────────────────────────────────────────────────────────
@@ -565,6 +614,23 @@ def search():
         filtered.append(r)
 
     print(f"  After filtering: {len(filtered)} result(s)")
+
+    # Log this search to the usage tracker (non-blocking)
+    user_email = _decode_email(cf_token)
+    active_filters = []
+    if has_inv: active_filters.append("Inventory Location")
+    if has_img: active_filters.append("H&E Image")
+    if has_exp: active_filters.append("Experiment ID")
+    log_search(
+        user_email=user_email,
+        query=q,
+        bispecimen_type=spec_type,
+        tissue_type=tissue_type,
+        disease_type=disease_type,
+        filters=", ".join(active_filters),
+        result_count=len(filtered),
+    )
+
     return jsonify({"results": filtered, "total": len(filtered)}), 200
 
 
